@@ -295,7 +295,14 @@ footer {
 <script>
 const PORT_DEFAULT = 3000;
 
+// A hosted (HTTPS) copy is itself the receiver, so no IP is needed.
+const HOSTED = location.protocol === "https:";
+
 function getReceiverURL() {
+    if (HOSTED) {
+        return location.origin;
+    }
+
     const ip = document.getElementById("receiverIP").value.trim();
     const port = document.getElementById("receiverPort").value.trim();
 
@@ -567,6 +574,14 @@ function refresh() {
 if (!["localhost", "127.0.0.1"].includes(location.hostname)) {
     document.getElementById("receiverIP").value = location.hostname;
     document.getElementById("receiverPort").value = location.port || 80;
+}
+
+if (HOSTED) {
+    for (const [id, value] of [["receiverIP", location.hostname], ["receiverPort", 443]]) {
+        const input = document.getElementById(id);
+        input.value = value;
+        input.disabled = true;
+    }
 }
 
 loadNetwork();
