@@ -1,0 +1,585 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Real IP Transfer - Chapter 3</title>
+
+<style>
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #f1f5f9;
+    color: #172554;
+}
+
+header {
+    background: #102d59;
+    color: white;
+    padding: 25px 15px;
+    text-align: center;
+}
+
+header p {
+    color: #dbeafe;
+    margin-top: 8px;
+}
+
+.container {
+    max-width: 1000px;
+    margin: auto;
+    padding: 20px;
+}
+
+.card {
+    background: white;
+    padding: 22px;
+    border-radius: 13px;
+    margin-bottom: 18px;
+    box-shadow: 0 3px 12px #0000000c;
+}
+
+h2 {
+    color: #12366a;
+    margin-bottom: 15px;
+}
+
+label {
+    display: block;
+    font-weight: bold;
+    margin: 13px 0 7px;
+}
+
+input, textarea {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 15px;
+}
+
+textarea {
+    min-height: 100px;
+    resize: vertical;
+}
+
+button {
+    background: #2563eb;
+    color: white;
+    border: none;
+    padding: 12px 17px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: bold;
+    margin-top: 12px;
+}
+
+button:hover {
+    background: #1d4ed8;
+}
+
+button:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+
+.secondary {
+    background: #475569;
+}
+
+.green {
+    background: #15803d;
+}
+
+.status {
+    padding: 12px;
+    border-radius: 8px;
+    margin-top: 13px;
+    background: #eff6ff;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+}
+
+.success {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.error {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.network-box {
+    background: #eff6ff;
+    padding: 15px;
+    border-radius: 9px;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+}
+
+.message {
+    border: 1px solid #dbeafe;
+    background: #f8fafc;
+    padding: 13px;
+    margin-top: 10px;
+    border-radius: 9px;
+    overflow-wrap: anywhere;
+}
+
+.message small {
+    color: #64748b;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+}
+
+footer {
+    text-align: center;
+    color: #64748b;
+    padding: 20px;
+}
+
+@media(max-width: 650px) {
+    .grid {
+        grid-template-columns: 1fr;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>🌐 Real IP Address Data Transfer</h1>
+    <p>Chapter 03 - Connect two computers through a real LAN</p>
+</header>
+
+<div class="container">
+
+    <section class="card">
+        <h2>1. Your Device Information</h2>
+
+        <div class="network-box" id="myNetwork">
+            Loading your network information...
+        </div>
+
+        <button onclick="loadNetwork()" class="secondary">
+            Refresh My IP
+        </button>
+    </section>
+
+    <section class="card">
+        <h2>2. Connect to Another Computer</h2>
+
+        <label>Receiver IP Address</label>
+        <input
+            id="receiverIP"
+            placeholder="Example: 192.168.1.8"
+        >
+
+        <label>Receiver Port</label>
+        <input
+            id="receiverPort"
+            type="number"
+            value="3000"
+            min="1"
+            max="65535"
+        >
+
+        <button onclick="checkConnection()">
+            Check Connection
+        </button>
+
+        <div id="connectionStatus" class="status">
+            Enter the receiver IP to test the connection.
+        </div>
+    </section>
+
+    <div class="grid">
+
+        <section class="card">
+            <h2>3. Send a Message</h2>
+
+            <label>Your Name / Device</label>
+            <input
+                id="senderName"
+                placeholder="Example: Computer A"
+            >
+
+            <label>Enter Message</label>
+            <textarea
+                id="messageText"
+                placeholder="Write your message here..."
+            ></textarea>
+
+            <button onclick="sendMessage()">
+                Send Message
+            </button>
+
+            <div id="messageStatus" class="status">
+                Your message status will appear here.
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>4. Send a File</h2>
+
+            <label>Select a File</label>
+            <input type="file" id="fileInput">
+
+            <p style="margin-top:10px;color:#64748b">
+                Maximum file size: 20 MB
+            </p>
+
+            <button onclick="sendFile()">
+                Upload File to Receiver
+            </button>
+
+            <div id="fileStatus" class="status">
+                File transfer status will appear here.
+            </div>
+        </section>
+
+    </div>
+
+    <section class="card">
+        <h2>5. Received Messages - Inbox</h2>
+
+        <button onclick="loadInbox()" class="green">
+            Refresh Inbox
+        </button>
+
+        <div id="inbox">
+            Loading received messages...
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>6. Received Files</h2>
+
+        <div id="files">
+            No files received yet.
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>How Real Data Transfer Works</h2>
+
+        <div class="network-box">
+            <p>💻 Computer A - Sender</p>
+            <p>⬇ HTTP request over LAN</p>
+            <p>📡 Wi-Fi Router / Network</p>
+            <p>⬇ Receiver IP + Port 3000</p>
+            <p>💻 Computer B - Receiver</p>
+            <p>✓ Message stored in inbox.json</p>
+            <p>✓ File saved in uploads folder</p>
+        </div>
+    </section>
+
+</div>
+
+<footer>
+    Real LAN Communication | Educational Project
+</footer>
+
+<script>
+const PORT_DEFAULT = 3000;
+
+function getReceiverURL() {
+    const ip = document.getElementById("receiverIP").value.trim();
+    const port = document.getElementById("receiverPort").value.trim();
+
+    if (!ip || !port) {
+        throw new Error("Enter receiver IP and port.");
+    }
+
+    if (!/^[a-zA-Z0-9.-]+$/.test(ip)) {
+        throw new Error("Invalid IP or host name.");
+    }
+
+    const portNumber = Number(port);
+
+    if (!Number.isInteger(portNumber) ||
+        portNumber < 1 || portNumber > 65535) {
+        throw new Error("Enter a valid port number.");
+    }
+
+    return "http://" + ip + ":" + portNumber;
+}
+
+async function loadNetwork() {
+    const box = document.getElementById("myNetwork");
+
+    try {
+        const response = await fetch("/api/network");
+        const data = await response.json();
+
+        box.innerHTML = `
+            <strong>Computer:</strong> ${escapeHTML(data.hostname)}<br>
+            <strong>Port:</strong> ${data.port}<br>
+            <strong>LAN IPv4:</strong><br>
+            ${data.addresses.length
+                ? data.addresses.map(ip =>
+                    "• " + escapeHTML(ip)
+                  ).join("<br>")
+                : "No LAN IPv4 address found."}
+            <br><strong>Open this device:</strong>
+            http://localhost:${data.port}
+        `;
+    } catch (error) {
+        box.textContent = "Unable to load network information.";
+    }
+}
+
+// Give up after a few seconds and explain what to check.
+async function checkFetch(url, options = {}, timeout = 5000) {
+    try {
+        return await fetch(url, {
+            ...options,
+            signal: AbortSignal.timeout(timeout)
+        });
+    } catch {
+        throw new Error(
+            "No answer from " + new URL(url).host + ". On that computer: " +
+            "(1) run npm start and keep the window open, " +
+            "(2) allow Node.js through Windows Firewall, " +
+            "(3) use the LAN IPv4 shown in its section 1, on the same Wi-Fi"
+        );
+    }
+}
+
+async function checkConnection() {
+    const status = document.getElementById("connectionStatus");
+
+    try {
+        const base = getReceiverURL();
+
+        status.className = "status";
+        status.textContent = "Checking receiver...";
+
+        const response = await checkFetch(base + "/api/health");
+
+        if (!response.ok) {
+            throw new Error("Receiver returned an error.");
+        }
+
+        const data = await response.json();
+
+        status.className = "status success";
+        status.innerHTML =
+            "✓ Receiver is online<br>" +
+            "Device: " + escapeHTML(data.device) + "<br>" +
+            "Status: " + escapeHTML(data.message);
+
+    } catch (error) {
+        status.className = "status error";
+        status.textContent =
+            "Connection failed: " + error.message + ".";
+    }
+}
+
+async function sendMessage() {
+    const status = document.getElementById("messageStatus");
+    const message = document.getElementById("messageText").value.trim();
+    const sender = document.getElementById("senderName").value.trim()
+        || "Unknown device";
+
+    if (!message) {
+        status.className = "status error";
+        status.textContent = "Please enter a message.";
+        return;
+    }
+
+    try {
+        const base = getReceiverURL();
+
+        status.className = "status";
+        status.textContent = "Sending message...";
+
+        const response = await checkFetch(base + "/api/message", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                sender,
+                message
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || "Message failed.");
+        }
+
+        status.className = "status success";
+        status.textContent = "✓ " + data.message;
+
+        document.getElementById("messageText").value = "";
+
+    } catch (error) {
+        status.className = "status error";
+        status.textContent = "Send failed: " + error.message;
+    }
+}
+
+async function sendFile() {
+    const status = document.getElementById("fileStatus");
+    const file = document.getElementById("fileInput").files[0];
+
+    if (!file) {
+        status.className = "status error";
+        status.textContent = "Please select a file.";
+        return;
+    }
+
+    if (file.size > 20 * 1024 * 1024) {
+        status.className = "status error";
+        status.textContent = "File must be 20 MB or smaller.";
+        return;
+    }
+
+    try {
+        const base = getReceiverURL();
+        const formData = new FormData();
+
+        formData.append("file", file);
+
+        status.className = "status";
+        status.textContent = "Uploading file...";
+
+        const response = await checkFetch(base + "/api/file", {
+            method: "POST",
+            body: formData
+        }, 300000);
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || "Upload failed.");
+        }
+
+        status.className = "status success";
+        status.innerHTML =
+            "✓ " + escapeHTML(data.message) +
+            "<br>File: " + escapeHTML(data.file.name) +
+            "<br>Size: " +
+            (data.file.size / 1024).toFixed(2) + " KB" +
+            "<br>Saved on receiver: uploads/" +
+            escapeHTML(data.file.savedAs);
+
+        document.getElementById("fileInput").value = "";
+
+    } catch (error) {
+        status.className = "status error";
+        status.textContent = "File transfer failed: " + error.message;
+    }
+}
+
+function escapeHTML(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+}
+
+async function loadInbox() {
+    const inbox = document.getElementById("inbox");
+
+    try {
+        const response = await fetch("/api/inbox");
+
+        if (!response.ok) {
+            throw new Error("Unable to read inbox.");
+        }
+
+        const messages = await response.json();
+
+        if (!messages.length) {
+            inbox.innerHTML =
+                '<div class="status">No messages received yet.</div>';
+            return;
+        }
+
+        inbox.innerHTML = messages.map(item => `
+            <div class="message">
+                <strong>${escapeHTML(item.sender)}</strong>
+                <p>${escapeHTML(item.message)}</p>
+                <small>${escapeHTML(
+                    new Date(item.time).toLocaleString()
+                )}</small>
+            </div>
+        `).join("");
+
+    } catch (error) {
+        inbox.textContent = "Could not load inbox: " + error.message;
+    }
+}
+
+async function loadFiles() {
+    const box = document.getElementById("files");
+
+    try {
+        const response = await fetch("/api/files");
+
+        if (!response.ok) {
+            throw new Error("Restart the server with npm start.");
+        }
+
+        const files = await response.json();
+
+        box.innerHTML = files.length
+            ? files.map(file => `
+                <div class="message">
+                    <a href="/api/files/${encodeURIComponent(file.savedAs)}">
+                        ⬇ ${escapeHTML(file.name)}
+                    </a>
+                    <small>(${(file.size / 1024).toFixed(2)} KB)</small>
+                </div>
+            `).join("")
+            : "No files received yet.";
+
+    } catch (error) {
+        box.textContent = "Could not load files: " + error.message;
+    }
+}
+
+function refresh() {
+    loadInbox();
+    loadFiles();
+}
+
+// If this page was opened using an IP address, send to that computer.
+if (!["localhost", "127.0.0.1"].includes(location.hostname)) {
+    document.getElementById("receiverIP").value = location.hostname;
+    document.getElementById("receiverPort").value = location.port || 80;
+}
+
+loadNetwork();
+refresh();
+
+// Show arriving messages instantly.
+const events = new EventSource("/api/events");
+events.onmessage = refresh;
+events.onopen = refresh;
+
+// Backup refresh in case the live connection drops.
+setInterval(refresh, 10000);
+</script>
+
+</body>
+</html>
