@@ -4,8 +4,13 @@ const multer = require("multer");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
+const net = require("net");
+const QRCode = require("qrcode");
 
 const app = express();
+
+// Behind a host's proxy (such as Render) this gives the real https address.
+app.set("trust proxy", true);
 const PORT = Number(process.env.PORT) || 3000;
 
 const UPLOAD_DIR = path.join(__dirname, "uploads");
@@ -36,6 +41,53 @@ app.use(["/api/health", "/api/message", "/api/file"], (req, res, next) => {
 
 app.use(express.static(path.join(__dirname, "public")));
 
+// Every device is identified by its IP. "host" means this server's computer.
+// A hosted copy sits behind a proxy, so there everyone shares one inbox.
+function deviceKey(ip) {
+    if (process.env.RENDER) return "host";
+
+    ip = String(ip || "").replace(/^::ffff:/, "");
+
+    const own = Object.values(os.networkInterfaces())
+        .flat()
+        .map(info => info.address);
+
+    return ["", "localhost", "127.0.0.1", "::1", ...own].includes(ip)
+        ? "host"
+        : ip;
+}
+
+const requester = req => deviceKey(req.socket.remoteAddress);
+
+// Who a message or file is for. Returns null if the address is not valid.
+function recipient(value) {
+    const key = deviceKey(value);
+    return key === "host" || net.isIPv4(key) ? key : null;
+}
+
+const folderFor = key =>
+    key === "host" ? UPLOAD_DIR : path.join(UPLOAD_DIR, key);
+
+// Addresses other devices can really reach: Wi-Fi or cable, not the virtual
+// adapters of WSL, Hyper-V, VirtualBox, VMware or Docker.
+const VIRTUAL = /vethernet|wsl|hyper-v|virtualbox|vmware|vbox|docker|veth|virbr|^br-|bluetooth|loopback|tailscale|zerotier/i;
+
+function lanAddresses() {
+    const found = [];
+
+    for (const [name, list] of Object.entries(os.networkInterfaces())) {
+        for (const info of list || []) {
+            if (info.family === "IPv4" && !info.internal && !info.address.startsWith("169.254.")) {
+                found.push({ name, address: info.address });
+            }
+        }
+    }
+
+    const real = found.filter(item => !VIRTUAL.test(item.name));
+
+    return (real.length ? real : found).map(item => item.address);
+}
+
 function getInbox() {
     try {
         return JSON.parse(fs.readFileSync(INBOX_FILE, "utf8"));
@@ -62,7 +114,7 @@ app.get("/api/health", (req, res) => {
 
 // Receive a real text message.
 app.post("/api/message", (req, res) => {
-    const { sender, message } = req.body || {};
+    const { message } = req.body || {};
 
     if (typeof message !== "string" || !message.trim()) {
         return res.status(400).json({
@@ -71,9 +123,32 @@ app.post("/api/message", (req, res) => {
         });
     }
 
+    if (message.length > 5000) {
+        return res.status(400).json({
+            success: false,
+            message: "Message must be 5000 characters or fewer"
+        });
+    }
+
+    // The name is only a label: keep it a short piece of text.
+    const sender = typeof req.body.sender === "string"
+        ? req.body.sender.trim().slice(0, 40)
+        : "";
+
+    const to = recipient(req.body.to);
+
+    if (!to) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid receiver IP address"
+        });
+    }
+
     const inbox = getInbox();
 
     const newMessage = {
+        to,
+        fromIp: requester(req) === "host" ? lanAddress() : requester(req),
         id: Date.now().toString(),
         sender: sender || "Unknown device",
         message: message.trim(),
@@ -82,7 +157,7 @@ app.post("/api/message", (req, res) => {
 
     inbox.push(newMessage);
     saveInbox(inbox);
-    notifyInbox();
+    notify(to);
 
     console.log("Message received:", newMessage);
 
@@ -93,8 +168,9 @@ app.post("/api/message", (req, res) => {
     });
 });
 
-// Real-time updates: open pages are told as soon as a message arrives.
-const listeners = new Set();
+// Real-time updates and notifications : each open page is told when something arrives for it.
+const listeners = new Map();
+const deviceNames = new Map();
 
 app.get("/api/events", (req, res) => {
     res.writeHead(200, {
@@ -103,15 +179,96 @@ app.get("/api/events", (req, res) => {
         "Connection": "keep-alive"
     });
     res.write("retry: 2000\n\n");
-    listeners.add(res);
-    req.on("close", () => listeners.delete(res));
+    listeners.set(res, requester(req));
+    broadcastDevices();
+    req.on("close", () => {
+        listeners.delete(res);
+        broadcastDevices();
+    });
 });
 
-function notifyInbox() {
-    for (const res of listeners) {
-        res.write("data: inbox\n\n");
+// Tell every open page that a device joined or left.
+function broadcastDevices() {
+    for (const res of listeners.keys()) {
+        res.write("data: devices\n\n");
     }
 }
+
+// A quiet line every 25 seconds stops proxies from closing idle connections.
+setInterval(() => {
+    for (const res of listeners.keys()) {
+        res.write(": keep-alive\n\n");
+    }
+}, 25000).unref();
+
+function lanAddress() {
+    return lanAddresses()[0] || "127.0.0.1";
+}
+
+// QR code that opens this server's page on another device.
+app.get("/api/qr", async (req, res) => {
+    const ip = String(req.query.ip || "");
+
+    const url = lanAddresses().includes(ip)
+        ? "http://" + ip + ":" + PORT
+        : req.protocol + "://" + req.get("host");
+
+    try {
+        const svg = await QRCode.toString(url, { type: "svg", margin: 1, width: 280 });
+
+        res.type("image/svg+xml").send(svg);
+    } catch (error) {
+        res.status(500).json({ success: false, message: "Could not make the QR code" });
+    }
+});
+
+app.post("/api/device-name", (req, res) => {
+    const name = typeof req.body.name === "string"
+        ? req.body.name.trim().slice(0, 40)
+        : "";
+
+    if (!name) {
+        return res.status(400).json({
+            success: false,
+            message: "Device name cannot be empty"
+        });
+    }
+
+    const key = requester(req);
+    deviceNames.set(key, name);
+    broadcastDevices();
+
+    res.json({ success: true, name });
+});
+
+// Devices that have this server's page open right now.
+app.get("/api/devices", (req, res) => {
+    const me = requester(req);
+
+    res.json([...new Set(listeners.values())].map(key => ({
+        ip: key === "host" ? lanAddress() : key,
+        name: deviceNames.get(key) || (key === "host" ? "Server" : key),
+        server: key === "host",
+        you: key === me
+    })));
+});
+
+function notify(key) {
+    for (const [res, owner] of listeners) {
+        if (owner === key) {
+            res.write("data: inbox\n\n");
+        }
+    }
+}
+
+// Is this IP a device that has the page open on this server?
+app.get("/api/device", (req, res) => {
+    const key = recipient(req.query.ip);
+
+    res.json({
+        connected: key === "host" || [...listeners.values()].includes(key)
+    });
+});
 
 // Configure file uploads.
 const storage = multer.diskStorage({
@@ -123,7 +280,10 @@ const storage = multer.diskStorage({
         const safeName = path.basename(file.originalname)
             .replace(/[^a-zA-Z0-9._-]/g, "_");
 
-        cb(null, Date.now() + "-" + safeName);
+        // A random tail keeps two uploads in the same millisecond apart.
+        const unique = Date.now() + String(Math.floor(Math.random() * 1000)).padStart(3, "0");
+
+        cb(null, unique + "-" + safeName);
     }
 });
 
@@ -143,6 +303,21 @@ app.post("/api/file", upload.single("file"), (req, res) => {
         });
     }
 
+    const to = recipient(req.body.to);
+
+    if (!to) {
+        fs.unlinkSync(req.file.path);
+        return res.status(400).json({
+            success: false,
+            message: "Invalid receiver IP address"
+        });
+    }
+
+    if (to !== "host") {
+        fs.mkdirSync(folderFor(to), { recursive: true });
+        fs.renameSync(req.file.path, path.join(folderFor(to), req.file.filename));
+    }
+
     const fileInfo = {
         name: req.file.originalname,
         savedAs: req.file.filename,
@@ -151,7 +326,7 @@ app.post("/api/file", upload.single("file"), (req, res) => {
     };
 
     console.log("File received:", fileInfo);
-    notifyInbox();
+    notify(to);
 
     res.json({
         success: true,
@@ -160,46 +335,79 @@ app.post("/api/file", upload.single("file"), (req, res) => {
     });
 });
 
-// List and download the files received on this computer.
+// Files a browser can safely show on its own. Anything else (including SVG and
+// HTML, which can run scripts) is only offered as a download.
+const VIEWABLE = {
+    ".jpg": "image", ".jpeg": "image", ".png": "image", ".gif": "image",
+    ".webp": "image", ".bmp": "image",
+    ".pdf": "pdf",
+    ".mp4": "video", ".webm": "video",
+    ".mp3": "audio", ".wav": "audio", ".ogg": "audio",
+    ".txt": "text"
+};
+
+const kindOf = name => VIEWABLE[path.extname(name).toLowerCase()] || "other";
+
+// List the files sent to the device that is asking.
 app.get("/api/files", (req, res) => {
-    const files = fs.readdirSync(UPLOAD_DIR)
-        .sort()
-        .reverse()
-        .map(savedAs => ({
-            savedAs,
-            name: savedAs.replace(/^\d+-/, ""),
-            size: fs.statSync(path.join(UPLOAD_DIR, savedAs)).size
-        }));
+    const folder = folderFor(requester(req));
+
+    const files = !fs.existsSync(folder) ? [] :
+        fs.readdirSync(folder, { withFileTypes: true })
+            .filter(entry => entry.isFile())
+            .map(entry => entry.name)
+            .sort()
+            .reverse()
+            .map(savedAs => ({
+                savedAs,
+                kind: kindOf(savedAs),
+                name: savedAs.replace(/^\d+-/, ""),
+                size: fs.statSync(path.join(folder, savedAs)).size
+            }));
 
     res.json(files);
 });
 
+// Images, PDFs, audio, video and text open in the browser. Everything else, and
+// any link ending in ?download=1, is saved to the device with its real name.
 app.get("/api/files/:name", (req, res) => {
-    res.download(path.basename(req.params.name), { root: UPLOAD_DIR });
+    const name = path.basename(req.params.name);
+    const root = folderFor(requester(req));
+
+    if (!fs.existsSync(path.join(root, name))) {
+        return res.status(404).json({ success: false, message: "File not found" });
+    }
+
+    const original = name.replace(/^\d+-/, "");
+
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    if (req.query.download !== "1" && kindOf(name) !== "other") {
+        res.setHeader(
+            "Content-Disposition",
+            "inline; filename*=UTF-8''" + encodeURIComponent(original)
+        );
+
+        return res.sendFile(name, { root });
+    }
+
+    res.download(name, original, { root });
 });
 
-// Read received messages on this computer.
+// Read the messages sent to the device that is asking.
 app.get("/api/inbox", (req, res) => {
-    res.json(getInbox().reverse());
+    const me = requester(req);
+
+    res.json(getInbox().filter(item => (item.to || "host") === me).reverse());
 });
 
 // Get this computer's LAN IPv4 addresses.
 app.get("/api/network", (req, res) => {
-    const interfaces = os.networkInterfaces();
-    const addresses = [];
-
-    for (const name of Object.keys(interfaces)) {
-        for (const info of interfaces[name] || []) {
-            if (info.family === "IPv4" && !info.internal) {
-                addresses.push(info.address);
-            }
-        }
-    }
-
     res.json({
         hostname: os.hostname(),
         port: PORT,
-        addresses
+        addresses: lanAddresses(),
+        you: requester(req)
     });
 });
 
@@ -229,16 +437,8 @@ app.listen(PORT, "0.0.0.0", (error) => {
     console.log("Open on this computer:");
     console.log("http://localhost:" + PORT);
 
-    const interfaces = os.networkInterfaces();
-
-    for (const name of Object.keys(interfaces)) {
-        for (const info of interfaces[name] || []) {
-            if (info.family === "IPv4" && !info.internal) {
-                console.log(
-                    "LAN address: http://" + info.address + ":" + PORT
-                );
-            }
-        }
+    for (const address of lanAddresses()) {
+        console.log("LAN address: http://" + address + ":" + PORT);
     }
 
     console.log("================================\n");
