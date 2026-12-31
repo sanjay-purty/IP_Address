@@ -2014,8 +2014,6 @@ async function loadFiles() {
 
 async function deleteReceivedItem(kind, id, button) {
     const label = kind === "message" ? "message" : "file";
-    if (!window.confirm("Delete this " + label + "? This cannot be undone.")) return;
-
     button.disabled = true;
 
     try {
