@@ -262,11 +262,22 @@ body[data-view="devices"] #paneDevices { display: block; }
 .mynet { margin-bottom: 12px; }
 .mynet .address { margin-top: 0; padding: 8px 10px 8px 14px; }
 .mynet .address code { font-size: 15px; }
+.demo-banner {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid #5268ca;
+    border-radius: 12px;
+    background: #14234a;
+    color: #dce5ff;
+    font-size: 13px;
+}
+.demo-banner[hidden] { display: none; }
 
 .nextbar { display: none; }
 .tabbar { display: none; }
 .footer-qr { display: none; }
 .web-qr { display: none; }
+.footer-qr[hidden], .web-qr[hidden] { display: none; }
 
 /* Keep the page as the only scroll container so panels never clip controls. */
 @media (min-width: 900px) and (min-height: 660px) {
@@ -984,6 +995,7 @@ details.how { background: var(--surface); box-shadow: 0 8px 28px rgba(0, 0, 0, .
 
     
     <section class="card pane" id="paneDevices" data-pane="devices">
+        <div class="demo-banner" id="demoBanner" hidden><strong>20-device demo</strong> · Messages and files are simulated; nothing is sent or uploaded.</div>
         <div id="myNetwork" class="mynet" hidden>Loading your network information...</div>
 
         <div class="device-workspace">
@@ -1131,7 +1143,28 @@ details.how { background: var(--surface); box-shadow: 0 8px 28px rgba(0, 0, 0, .
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
-const HOSTED = location.protocol === "https:";
+const DEMO_MODE = new URLSearchParams(location.search).get("demo") === "1";
+const HOSTED = location.protocol === "https:" && !DEMO_MODE;
+const DEMO_SERVER_IP = "192.168.1.100";
+let demoInbox = [{
+    id: "demo-message-1",
+    sender: "Phone 01",
+    message: "Hello from the phone demo!",
+    fromIp: "192.168.1.101",
+    time: new Date(Date.now() - 2 * 60 * 1000).toISOString()
+}];
+let demoFiles = [{
+    savedAs: "demo-welcome.pdf",
+    name: "Welcome-demo.pdf",
+    kind: "pdf",
+    size: 482304
+}];
+const DEMO_DEVICES = Array.from({ length: 20 }, (_, index) => ({
+    ip: "192.168.1." + (101 + index),
+    name: "Phone " + String(index + 1).padStart(2, "0"),
+    server: false,
+    you: false
+}));
 let userDeviceName = "";
 let defaultSenderName = "";
 let liveEvents = null;
@@ -1226,6 +1259,10 @@ function playReceiveSound() {
         return;
     }
 
+    // A message and file refresh can finish close together. Do not restart a
+    // notification that is already playing, which sounds like a second alert.
+    if (!receiveSound.paused && !receiveSound.ended) return;
+
     receiveSound.currentTime = 0;
     receiveSound.play().catch(error => {
         receiveSoundUnlocked = false;
@@ -1296,6 +1333,18 @@ $("deviceNameForm").addEventListener("submit", async event => {
     error.hidden = true;
 
     try {
+        if (DEMO_MODE) {
+            userDeviceName = name;
+            defaultSenderName = name;
+            $("deviceNameText").textContent = name;
+            $("deviceNamePill").title = "This device: " + name;
+            $("deviceNamePill").setAttribute("aria-label", "Change this device's name");
+            $("senderName").value = name;
+            $("deviceNameDialog").close();
+            loadDevices();
+            return;
+        }
+
         const response = await fetch("/api/device-name", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1332,6 +1381,17 @@ $("deviceNameForm").addEventListener("submit", async event => {
             liveEvents = new EventSource("/api/events");
             liveEvents.onmessage = event =>
                 event.data === "devices" ? loadDevices() : refresh();
+            const eventSource = liveEvents;
+            eventSource.addEventListener("capacity", event => {
+                eventSource.close();
+                if (liveEvents === eventSource) liveEvents = null;
+                const joinError = $("deviceNameError");
+                joinError.textContent = event.data ||
+                    "This server already has 20 connected devices. Try again after one disconnects.";
+                joinError.hidden = false;
+                $("cancelDeviceName").hidden = false;
+                if (!$("deviceNameDialog").open) $("deviceNameDialog").showModal();
+            });
             liveEvents.onopen = () => {
                 refresh();
                 loadDevices();
@@ -1347,6 +1407,19 @@ $("deviceNameForm").addEventListener("submit", async event => {
 });
 
 function setupDeviceName() {
+    if (DEMO_MODE) {
+        userDeviceName = "Demo Device";
+        defaultSenderName = userDeviceName;
+        $("deviceNameText").textContent = userDeviceName;
+        $("deviceNamePill").title = "This device: " + userDeviceName;
+        $("deviceNamePill").setAttribute("aria-label", "Change this device's name");
+        $("senderName").value = userDeviceName;
+        $("demoBanner").hidden = false;
+        document.querySelectorAll(".web-qr, .footer-qr").forEach(button => button.hidden = true);
+        loadDevices();
+        return;
+    }
+
     let savedName = "";
     try { savedName = localStorage.getItem("deviceName") || ""; } catch {}
     openDeviceNameDialog();
@@ -1377,6 +1450,11 @@ function copyText(text) {
 
 /* ---------- QR code ---------- */
 function showQR(ip) {
+    if (DEMO_MODE) {
+        toast("QR sharing is disabled in the phone demo.");
+        return;
+    }
+
     const dialog = $("qr");
 
     const img = $("qrImg");
@@ -1568,6 +1646,18 @@ async function loadNetwork() {
     const box = $("myNetwork");
     const pill = $("serverPill");
 
+    if (DEMO_MODE) {
+        serverIp = DEMO_SERVER_IP;
+        pill.className = "pill online";
+        $("serverPillText").textContent = "Demo mode";
+        box.hidden = false;
+        box.innerHTML = `
+            <div class="address"><div><small class="lbl" style="margin:0">SIMULATED SERVER</small>
+            <code>${DEMO_SERVER_IP}</code></div></div>`;
+        scheduleRender();
+        return;
+    }
+
     try {
         const response = await fetch("/api/network");
         const data = await response.json();
@@ -1719,12 +1809,19 @@ async function sendMessage() {
 
     try {
         status.className = "status quick-composer-status";
-        status.textContent = "Sending message...";
+        status.textContent = DEMO_MODE ? "Simulating message..." : "Sending message...";
         button.disabled = true;
 
-        try { localStorage.setItem("senderName", sender); } catch {}
+        if (!DEMO_MODE) {
+            try { localStorage.setItem("senderName", sender); } catch {}
+        }
 
         const results = await runFlow("message", list, async ip => {
+            if (DEMO_MODE) {
+                await sleep(350);
+                return { success: true, simulated: true };
+            }
+
             const { base, to } = await findReceiver(ip);
 
             const response = await checkFetch(base + "/api/message", {
@@ -1742,7 +1839,7 @@ async function sendMessage() {
             return result;
         });
 
-        const delivered = showResults(status, results, "Message");
+        const delivered = showResults(status, results, DEMO_MODE ? "Simulated message" : "Message");
 
         if (delivered === results.length) {
             $("messageText").value = "";
@@ -1752,9 +1849,10 @@ async function sendMessage() {
         if (delivered) {
             const failed = results.length - delivered;
             const names = deliveredNames(results).join(", ");
+            const verb = DEMO_MODE ? "Simulated send to " : "Sent to ";
             toast(failed
-                ? "Sent to " + names + "; " + failed + " failed"
-                : "Sent to " + names);
+                ? verb + names + "; " + failed + " failed"
+                : verb + names);
         } else {
             toast("Message could not be sent");
         }
@@ -1838,23 +1936,30 @@ async function sendFile() {
 
     try {
         status.className = "status quick-composer-status";
-        status.textContent = "Uploading " + file.name + "...";
+        status.textContent = (DEMO_MODE ? "Simulating " : "Uploading ") + file.name + "...";
         button.disabled = true;
 
-        // Read the file first. On phones, files picked from chat apps or the cloud
-        // can fail to open, and that must not look like a network problem.
         let body;
 
-        try {
-            body = new Blob([await file.arrayBuffer()], { type: file.type });
-        } catch {
-            throw new Error(
-                "This phone could not read that file. Copy it to the Downloads folder " +
-                "(or open it once so it is saved on the phone), then choose it again"
-            );
+        if (!DEMO_MODE) {
+            // Read the file first. On phones, files picked from chat apps or the cloud
+            // can fail to open, and that must not look like a network problem.
+            try {
+                body = new Blob([await file.arrayBuffer()], { type: file.type });
+            } catch {
+                throw new Error(
+                    "This phone could not read that file. Copy it to the Downloads folder " +
+                    "(or open it once so it is saved on the phone), then choose it again"
+                );
+            }
         }
 
         const results = await runFlow("file", list, async ip => {
+            if (DEMO_MODE) {
+                await sleep(350);
+                return { success: true, simulated: true };
+            }
+
             const { base, to } = await findReceiver(ip);
             const formData = new FormData();
 
@@ -1875,7 +1980,11 @@ async function sendFile() {
             return result;
         });
 
-        const delivered = showResults(status, results, "File " + file.name);
+        const delivered = showResults(
+            status,
+            results,
+            (DEMO_MODE ? "Simulated file " : "File ") + file.name
+        );
 
         if (delivered === results.length) {
             clearFile();
@@ -1884,9 +1993,10 @@ async function sendFile() {
         if (delivered) {
             const failed = results.length - delivered;
             const names = deliveredNames(results).join(", ");
+            const verb = DEMO_MODE ? "Simulated send to " : "Sent to ";
             toast(failed
-                ? "Sent to " + names + "; " + failed + " failed"
-                : "Sent to " + names);
+                ? verb + names + "; " + failed + " failed"
+                : verb + names);
         } else {
             toast("File could not be sent");
         }
@@ -1903,6 +2013,7 @@ async function sendFile() {
 /* ---------- Inbox ---------- */
 let seenMessages = null;
 let seenFiles = null;
+const notifiedDeliveryIds = new Set();
 
 function emptyState(emoji, title, text) {
     return `<div class="empty"><div class="emoji">${emoji}</div><b>${title}</b>${text}</div>`;
@@ -1912,18 +2023,26 @@ async function loadInbox() {
     const inbox = $("inbox");
 
     try {
-        const response = await fetch("/api/inbox");
+        let messages;
 
-        if (!response.ok) {
-            throw new Error("Unable to read inbox.");
+        if (DEMO_MODE) {
+            messages = demoInbox.slice();
+        } else {
+            const response = await fetch("/api/inbox");
+
+            if (!response.ok) {
+                throw new Error("Unable to read inbox.");
+            }
+
+            messages = await response.json();
         }
 
-        const messages = await response.json();
         const fresh = seenMessages
-            ? messages.filter(item => !seenMessages.has(item.id))
+            ? messages.filter(item => !seenMessages.has(item.id) && !notifiedDeliveryIds.has("message:" + item.id))
             : [];
 
         if (fresh.length) {
+            fresh.forEach(item => notifiedDeliveryIds.add("message:" + item.id));
             showDeliveryNotification("New message from " + (fresh[0].sender || "someone"));
             addUnread(fresh.length);
             showIncoming(fresh[0].fromIp);
@@ -1957,18 +2076,26 @@ async function loadFiles() {
     const box = $("files");
 
     try {
-        const response = await fetch("/api/files");
+        let files;
 
-        if (!response.ok) {
-            throw new Error("Restart the server with npm start.");
+        if (DEMO_MODE) {
+            files = demoFiles.slice();
+        } else {
+            const response = await fetch("/api/files");
+
+            if (!response.ok) {
+                throw new Error("Restart the server with npm start.");
+            }
+
+            files = await response.json();
         }
 
-        const files = await response.json();
         const fresh = seenFiles
-            ? files.filter(file => !seenFiles.has(file.savedAs))
+            ? files.filter(file => !seenFiles.has(file.savedAs) && !notifiedDeliveryIds.has("file:" + file.savedAs))
             : [];
 
         if (fresh.length) {
+            fresh.forEach(file => notifiedDeliveryIds.add("file:" + file.savedAs));
             showDeliveryNotification("New file: " + fresh[0].name);
             addUnread(fresh.length);
         }
@@ -1983,11 +2110,11 @@ async function loadFiles() {
 
         box.innerHTML = stale + (files.length
             ? files.map(file => {
-                const url = "/api/files/" + encodeURIComponent(file.savedAs);
-                const icons = { pdf: "📕", video: "🎬", audio: "🎵", text: "📝", other: "📄" };
+                const url = DEMO_MODE ? "" : "/api/files/" + encodeURIComponent(file.savedAs);
+                const icons = { image: "🖼️", pdf: "📕", video: "🎬", audio: "🎵", text: "📝", other: "📄" };
                 const view = file.kind !== "other";
 
-                const preview = file.kind === "image"
+                const preview = file.kind === "image" && !DEMO_MODE
                     ? `<a class="thumblink" href="${url}" target="_blank" rel="noopener"><img class="thumb" src="${url}" alt="" loading="lazy"></a>`
                     : `<div class="avatar" style="background:#7c3aed">${icons[file.kind] || "📄"}</div>`;
 
@@ -1999,8 +2126,12 @@ async function loadFiles() {
                         <small>${formatSize(file.size)}</small>
                     </div>
                     <div class="file-actions">
-                        ${view ? `<a class="btn small" href="${url}" target="_blank" rel="noopener">👁 Open</a>` : ""}
-                        <a class="btn small ghost" href="${url}?download=1" download="${escapeHTML(file.name)}">⬇ Download</a>
+                        ${view ? (DEMO_MODE
+                            ? `<button class="btn small" type="button" data-demo-file-action>👁 Open</button>`
+                            : `<a class="btn small" href="${url}" target="_blank" rel="noopener">👁 Open</a>`) : ""}
+                        ${DEMO_MODE
+                            ? `<button class="btn small ghost" type="button" data-demo-file-action>⬇ Download</button>`
+                            : `<a class="btn small ghost" href="${url}?download=1" download="${escapeHTML(file.name)}">⬇ Download</a>`}
                         <button class="delete-item" type="button" data-delete-file="${escapeHTML(file.savedAs)}" aria-label="Delete file ${escapeHTML(file.name)}" title="Delete file">🗑</button>
                     </div>
                 </div>`;
@@ -2017,20 +2148,33 @@ async function deleteReceivedItem(kind, id, button) {
     button.disabled = true;
 
     try {
-        const endpoint = kind === "message" ? "/api/inbox/" : "/api/files/";
-        const response = await fetch(endpoint + encodeURIComponent(id), { method: "DELETE" });
-        const contentType = response.headers.get("content-type") || "";
+        if (DEMO_MODE) {
+            const collection = kind === "message" ? demoInbox : demoFiles;
+            const index = collection.findIndex(item =>
+                (kind === "message" ? item.id : item.savedAs) === id
+            );
 
-        if (!contentType.toLowerCase().includes("application/json")) {
-            throw new Error(response.status === 404
-                ? "Delete API is unavailable. Restart the server and refresh the page."
-                : "The server returned an unexpected response.");
-        }
+            if (index === -1) {
+                throw new Error("Demo " + label + " not found.");
+            }
 
-        const result = await response.json();
+            collection.splice(index, 1);
+        } else {
+            const endpoint = kind === "message" ? "/api/inbox/" : "/api/files/";
+            const response = await fetch(endpoint + encodeURIComponent(id), { method: "DELETE" });
+            const contentType = response.headers.get("content-type") || "";
 
-        if (!response.ok || !result.success) {
-            throw new Error(result.message || "Could not delete " + label + ".");
+            if (!contentType.toLowerCase().includes("application/json")) {
+                throw new Error(response.status === 404
+                    ? "Delete API is unavailable. Restart the server and refresh the page."
+                    : "The server returned an unexpected response.");
+            }
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                throw new Error(result.message || "Could not delete " + label + ".");
+            }
         }
 
         const item = button.closest(".item");
@@ -2054,6 +2198,13 @@ async function deleteReceivedItem(kind, id, button) {
 }
 
 $("paneInbox").addEventListener("click", event => {
+    const demoAction = event.target.closest("[data-demo-file-action]");
+    if (demoAction) {
+        event.preventDefault();
+        toast("Demo file only; nothing was stored or downloaded.");
+        return;
+    }
+
     const button = event.target.closest("[data-delete-message], [data-delete-file]");
     if (!button) return;
 
@@ -2466,6 +2617,17 @@ function showIncoming(fromIp) {
 }
 
 async function loadDevices() {
+    if (DEMO_MODE) {
+        devicesData = [
+            { ip: DEMO_SERVER_IP, name: userDeviceName || "Demo Device", server: true, you: true },
+            ...DEMO_DEVICES
+        ];
+        devicesLoaded = true;
+        renderMap();
+        updateSendTo();
+        return;
+    }
+
     try {
         const response = await fetch("/api/devices");
         const before = devicesData.map(d => d.ip);

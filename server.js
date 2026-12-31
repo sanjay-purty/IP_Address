@@ -171,15 +171,41 @@ app.post("/api/message", (req, res) => {
 // Real-time updates and notifications : each open page is told when something arrives for it.
 const listeners = new Map();
 const deviceNames = new Map();
+const MAX_CONNECTED_DEVICES = 20;
+const DEVICE_LIMIT_MESSAGE =
+    "This server already has 20 connected devices (excluding the server). Try again after a device disconnects.";
+
+function connectedDeviceKeys() {
+    return new Set([...listeners.values()].filter(key => key !== "host"));
+}
+
+function isAtDeviceLimit(key) {
+    const connected = connectedDeviceKeys();
+    return key !== "host" &&
+        !connected.has(key) &&
+        connected.size >= MAX_CONNECTED_DEVICES;
+}
 
 app.get("/api/events", (req, res) => {
+    const key = requester(req);
+
+    if (isAtDeviceLimit(key)) {
+        res.writeHead(200, {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive"
+        });
+        res.write("event: capacity\ndata: " + DEVICE_LIMIT_MESSAGE + "\n\n");
+        return res.end();
+    }
+
     res.writeHead(200, {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache",
         "Connection": "keep-alive"
     });
     res.write("retry: 2000\n\n");
-    listeners.set(res, requester(req));
+    listeners.set(res, key);
     broadcastDevices();
     req.on("close", () => {
         listeners.delete(res);
@@ -235,6 +261,11 @@ app.post("/api/device-name", (req, res) => {
     }
 
     const key = requester(req);
+
+    if (isAtDeviceLimit(key)) {
+        return res.status(429).json({ success: false, message: DEVICE_LIMIT_MESSAGE });
+    }
+
     deviceNames.set(key, name);
     broadcastDevices();
 

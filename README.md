@@ -19,6 +19,10 @@ Open `http://localhost:3000` on the computer running the server. On another devi
 
 Keep the server running while transferring. Set `PORT` to use a different port; otherwise the app uses `3000`.
 
+## Phone and web demo with 20 devices
+
+Start the server as usual, then open `http://<server-LAN-IP>:3000/?demo=1` on a phone or desktop browser. The layout adapts to the screen and shows 20 simulated phones. Select one or more phones to try the message and file-send flows. Sends are simulated, the Received section shows sample items, and deletes affect only temporary in-browser demo data. Nothing is sent to other devices or uploaded to the server. The normal app is unchanged when opened without `?demo=1`.
+
 ## Typical workflow
 
 1. Start the server and open the app on the devices that will send or receive.
@@ -28,6 +32,8 @@ Keep the server running while transferring. Set `PORT` to use a different port; 
 5. The receiver finds messages and files in **Received**. Files can be previewed when supported or downloaded. Use the trash button to delete an item.
 
 The live device list includes devices that currently have the app open. A receiver needs to keep the page open for in-page notifications. Browsers require a user gesture before playing audio, so tap **Enable sound** once on the receiving page. Incoming messages and files can then play a notification sound without selecting a device.
+
+The server allows up to 20 non-server devices to be connected at the same time. The server computer does not count toward this limit. A new device is told to wait until one of the connected devices disconnects.
 
 Files up to 20 MB are accepted. Images, PDFs, video, audio, and text files can be previewed; other file types are offered as downloads.
 
