@@ -368,6 +368,30 @@ app.get("/api/files", (req, res) => {
     res.json(files);
 });
 
+app.delete("/api/files/:name", (req, res, next) => {
+    const { name } = req.params;
+
+    if (!/^[a-zA-Z0-9._-]+$/.test(name) || name === "." || name === "..") {
+        return res.status(400).json({ success: false, message: "Invalid file name" });
+    }
+
+    const owner = requester(req);
+    const filePath = path.join(folderFor(owner), name);
+
+    fs.unlink(filePath, error => {
+        if (error) {
+            if (error.code === "ENOENT") {
+                return res.status(404).json({ success: false, message: "File not found" });
+            }
+
+            return next(error);
+        }
+
+        notify(owner);
+        res.json({ success: true });
+    });
+});
+
 // Images, PDFs, audio, video and text open in the browser. Everything else, and
 // any link ending in ?download=1, is saved to the device with its real name.
 app.get("/api/files/:name", (req, res) => {
@@ -399,6 +423,23 @@ app.get("/api/inbox", (req, res) => {
     const me = requester(req);
 
     res.json(getInbox().filter(item => (item.to || "host") === me).reverse());
+});
+
+app.delete("/api/inbox/:id", (req, res) => {
+    const me = requester(req);
+    const messages = getInbox();
+    const index = messages.findIndex(item =>
+        String(item.id) === req.params.id && (item.to || "host") === me
+    );
+
+    if (index === -1) {
+        return res.status(404).json({ success: false, message: "Message not found" });
+    }
+
+    messages.splice(index, 1);
+    saveInbox(messages);
+    notify(me);
+    res.json({ success: true });
 });
 
 // Get this computer's LAN IPv4 addresses.

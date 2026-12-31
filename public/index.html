@@ -113,6 +113,23 @@ button.pill:hover { background: rgba(255,255,255,.24); }
 }
 .corner-device-name:hover, .corner-device-name:focus-visible { background: #eaf2ff; border-color: #bfdbfe; }
 .corner-device-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sound-enable {
+    position: fixed;
+    top: 54px;
+    right: max(12px, env(safe-area-inset-right));
+    z-index: 6;
+    padding: 7px 12px;
+    border: 1px solid #33425f;
+    border-radius: 999px;
+    background: #121c31;
+    color: var(--ink);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .3);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.sound-enable:hover, .sound-enable:focus-visible { background: #192541; border-color: #4667de; }
+.sound-enable[hidden] { display: none; }
 .footer-receive {
     position: fixed;
     z-index: 7;
@@ -297,9 +314,9 @@ body[data-view="devices"] #paneDevices { display: block; }
     right: 16px;
     bottom: 16px;
     left: auto;
-    width: min(360px, calc(100vw - 108px));
+    width: min(320px, calc(100vw - 108px));
     max-width: none;
-    max-height: calc(100vh - 100px);
+    max-height: min(72vh, calc(100vh - 120px));
     height: auto;
     z-index: 8;
     margin: 0;
@@ -314,6 +331,16 @@ body[data-view="devices"] #paneDevices { display: block; }
 }
 #paneInbox .inbox-sticky { flex: none; }
 #paneInbox .panel:not([hidden]) { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+#paneInbox .card-head { gap: 8px; margin-bottom: 10px; }
+#paneInbox .tabs { padding: 4px; margin-bottom: 10px; }
+#paneInbox .tab { padding: 8px; }
+#paneInbox .list { gap: 8px; }
+#paneInbox [data-panel="messages"] .item { max-width: 250px; gap: 6px; padding: 6px; border-radius: 10px; line-height: 1.25; }
+#paneInbox [data-panel="messages"] .avatar { width: 28px; height: 28px; }
+#paneInbox [data-panel="messages"] .item-head strong { font-size: 14px; }
+#paneInbox [data-panel="messages"] .item p { font-size: 13px; line-height: 1.2; }
+#paneInbox [data-panel="messages"] .item small,
+#paneInbox [data-panel="messages"] .item-head time { font-size: 10px; }
 
 #paneSend.quick-composer[open] {
     position: absolute;
@@ -596,6 +623,25 @@ textarea { min-height: 120px; resize: vertical; }
     color: white; font-weight: 700;
 }
 .item-body { flex: 1; min-width: 0; }
+#files { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+#files .item { min-width: 0; }
+#files .item-body { overflow-wrap: anywhere; }
+#files .item-body strong { overflow-wrap: anywhere; }
+#files .file-actions { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.delete-item {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: #5b1d32;
+    color: #ffe4e6;
+    cursor: pointer;
+}
+.delete-item:hover { background: #8a2441; }
+.delete-item:disabled { opacity: .6; cursor: wait; }
 .thumb {
     flex: none;
     width: 56px; height: 56px;
@@ -818,8 +864,8 @@ footer { text-align: center; color: var(--mute); font-size: 13px; padding: 10px 
         top: auto;
         right: 8px;
         bottom: calc(66px + env(safe-area-inset-bottom) + 8px);
-        width: min(340px, calc(100vw - 16px));
-        max-height: calc(100dvh - 90px - env(safe-area-inset-bottom));
+        width: min(300px, calc(100vw - 24px));
+        max-height: min(72dvh, calc(100dvh - 110px - env(safe-area-inset-bottom)));
     }
     .workspace-dialog .card-head { flex-wrap: wrap; }
     .workspace-dialog .card-head .workspace-back { margin-left: auto; }
@@ -932,6 +978,7 @@ details.how { background: var(--surface); box-shadow: 0 8px 28px rgba(0, 0, 0, .
 </header>
 
 <button class="corner-device-name" id="deviceNamePill" type="button" aria-label="Set this device's name" onclick="openDeviceNameDialog()">👤 <span id="deviceNameText">Set name</span></button>
+<button class="sound-enable" id="enableReceiveSound" type="button" onclick="unlockReceiveSound()" title="Enable incoming-message sounds without selecting a device">🔔 Enable sound</button>
 
 <main class="app">
 
@@ -1000,10 +1047,8 @@ details.how { background: var(--surface); box-shadow: 0 8px 28px rgba(0, 0, 0, .
         <dialog class="card pane workspace-dialog" id="paneInbox" aria-labelledby="receivedTitle">
             <div class="inbox-sticky">
             <div class="card-head">
-                <div class="step">3</div>
                 <div>
                         <h2 id="receivedTitle">Received</h2>
-                    <p>Everything sent to this device</p>
                 </div>
                     <button class="workspace-back" type="button" aria-label="Close Received panel" title="Close Received panel" onclick="setView('devices')">✕</button>
             </div>
@@ -1143,6 +1188,7 @@ function addReceiveSoundUnlockListeners() {
 
 function unlockReceiveSound() {
     if (receiveSoundUnlocked) {
+        $("enableReceiveSound").hidden = true;
         removeReceiveSoundUnlockListeners();
         return;
     }
@@ -1159,6 +1205,7 @@ function unlockReceiveSound() {
         receiveSound.muted = false;
         receiveSoundUnlocked = true;
         receiveSoundUnlocking = false;
+        $("enableReceiveSound").hidden = true;
         removeReceiveSoundUnlockListeners();
 
         if (pendingReceiveSound) {
@@ -1168,6 +1215,7 @@ function unlockReceiveSound() {
     }).catch(error => {
         receiveSound.muted = false;
         receiveSoundUnlocking = false;
+        toast("Sound is blocked. Tap Enable sound and try again.");
         console.warn("Could not enable receive sound:", error);
     });
 }
@@ -1182,7 +1230,9 @@ function playReceiveSound() {
     receiveSound.play().catch(error => {
         receiveSoundUnlocked = false;
         pendingReceiveSound = true;
+        $("enableReceiveSound").hidden = false;
         addReceiveSoundUnlockListeners();
+        toast("Sound is blocked. Tap Enable sound and try again.");
         console.warn("Could not play receive sound:", error);
     });
 }
@@ -1894,6 +1944,7 @@ async function loadInbox() {
                         <p>${escapeHTML(item.message)}</p>
                         ${item.fromIp ? `<small>from ${escapeHTML(item.fromIp)}</small>` : ""}
                     </div>
+                    <button class="delete-item" type="button" data-delete-message="${escapeHTML(item.id)}" aria-label="Delete message from ${escapeHTML(item.sender)}" title="Delete message">🗑</button>
                 </div>`).join("")
             : emptyState("📭", "No messages yet", "Messages sent to this device appear here instantly.");
 
@@ -1950,6 +2001,7 @@ async function loadFiles() {
                     <div class="file-actions">
                         ${view ? `<a class="btn small" href="${url}" target="_blank" rel="noopener">👁 Open</a>` : ""}
                         <a class="btn small ghost" href="${url}?download=1" download="${escapeHTML(file.name)}">⬇ Download</a>
+                        <button class="delete-item" type="button" data-delete-file="${escapeHTML(file.savedAs)}" aria-label="Delete file ${escapeHTML(file.name)}" title="Delete file">🗑</button>
                     </div>
                 </div>`;
             }).join("")
@@ -1959,6 +2011,58 @@ async function loadFiles() {
         box.textContent = "Could not load files: " + error.message;
     }
 }
+
+async function deleteReceivedItem(kind, id, button) {
+    const label = kind === "message" ? "message" : "file";
+    if (!window.confirm("Delete this " + label + "? This cannot be undone.")) return;
+
+    button.disabled = true;
+
+    try {
+        const endpoint = kind === "message" ? "/api/inbox/" : "/api/files/";
+        const response = await fetch(endpoint + encodeURIComponent(id), { method: "DELETE" });
+        const contentType = response.headers.get("content-type") || "";
+
+        if (!contentType.toLowerCase().includes("application/json")) {
+            throw new Error(response.status === 404
+                ? "Delete API is unavailable. Restart the server and refresh the page."
+                : "The server returned an unexpected response.");
+        }
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Could not delete " + label + ".");
+        }
+
+        const item = button.closest(".item");
+        const list = item.parentElement;
+        item.remove();
+
+        if (kind === "message" && seenMessages) seenMessages.delete(id);
+        if (kind === "file" && seenFiles) seenFiles.delete(id);
+
+        if (!list.querySelector(".item")) {
+            list.innerHTML = kind === "message"
+                ? emptyState("📭", "No messages yet", "Messages sent to this device appear here instantly.")
+                : emptyState("📂", "No files yet", "Files sent to this device appear here.");
+        }
+
+        toast((kind === "message" ? "Message" : "File") + " deleted");
+    } catch (error) {
+        button.disabled = false;
+        toast("Could not delete " + label + ": " + error.message);
+    }
+}
+
+$("paneInbox").addEventListener("click", event => {
+    const button = event.target.closest("[data-delete-message], [data-delete-file]");
+    if (!button) return;
+
+    const kind = button.hasAttribute("data-delete-message") ? "message" : "file";
+    const id = kind === "message" ? button.dataset.deleteMessage : button.dataset.deleteFile;
+    deleteReceivedItem(kind, id, button);
+});
 
 /* ---------- Network map and data flow ---------- */
 const SVG_NS = "http://www.w3.org/2000/svg";
